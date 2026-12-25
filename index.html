@@ -1,0 +1,2087 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>霓虹體感大作戰 | Neon Motion Arcade</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+  <style>
+    /* ==================== 1. 全域盒模型與基礎防跑版設定 ==================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070913;
+      color: #f8fafc;
+      font-family: 'Noto Sans TC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .font-arcade {
+      font-family: 'Orbitron', 'Noto Sans TC', monospace;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ==================== 2. 滿版遊戲主容器與影像/畫布疊層 ==================== */
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #111936 0%, #070913 78%);
+    }
+
+    /* 鏡頭視訊層（水平鏡像，滿版裁切對齊） */
+    #webcam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0.34;
+      filter: contrast(1.12) saturate(1.2);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* 遊戲互動主畫布 */
+    #game-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 5;
+      touch-action: none;
+    }
+
+    /* 狂熱模式全螢幕外框發光層 */
+    #fever-border {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      pointer-events: none;
+      border: 4px solid rgba(255, 0, 234, 0.85);
+      box-shadow: inset 0 0 42px rgba(255, 0, 234, 0.5), inset 0 0 85px rgba(0, 243, 255, 0.35);
+      animation: feverPulse 0.45s infinite alternate;
+    }
+
+    @keyframes feverPulse {
+      from { opacity: 0.65; }
+      to { opacity: 1; }
+    }
+
+    /* ==================== 3. 視訊定位框 (安全邊距，絕不重疊 HUD) ==================== */
+    #alignment-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    #alignment-box {
+      position: relative;
+      width: min(82vw, 760px);
+      height: calc(100vh - 112px);
+      margin: 82px auto 0;
+      border-radius: 24px;
+      border: 2px dashed rgba(0, 243, 255, 0.45);
+      background: radial-gradient(circle at 50% 50%, rgba(0, 243, 255, 0.03), transparent 70%);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #alignment-box.aligned-active {
+      border-style: solid;
+      border-color: #00f5d4;
+      box-shadow: 0 0 28px rgba(0, 245, 212, 0.42), inset 0 0 26px rgba(0, 245, 212, 0.18);
+    }
+
+    /* 四角科技準星 */
+    .corner-mark {
+      position: absolute;
+      width: 26px;
+      height: 26px;
+      border-color: #00f3ff;
+      border-style: solid;
+      transition: border-color 0.2s ease;
+    }
+
+    #alignment-box.aligned-active .corner-mark {
+      border-color: #00f5d4;
+    }
+
+    .corner-tl { top: -2px; left: -2px; border-width: 4px 0 0 4px; border-top-left-radius: 14px; }
+    .corner-tr { top: -2px; right: -2px; border-width: 4px 4px 0 0; border-top-right-radius: 14px; }
+    .corner-bl { bottom: -2px; left: -2px; border-width: 0 0 4px 4px; border-bottom-left-radius: 14px; }
+    .corner-br { bottom: -2px; right: -2px; border-width: 0 4px 4px 0; border-bottom-right-radius: 14px; }
+
+    /* 中央半透明虛線人形輪廓指引 */
+    .silhouette-svg {
+      width: min(56%, 240px);
+      height: auto;
+      max-height: 68%;
+      color: rgba(0, 243, 255, 0.24);
+      transition: color 0.2s ease;
+    }
+
+    #alignment-box.aligned-active .silhouette-svg {
+      color: rgba(0, 245, 212, 0.42);
+    }
+
+    /* 錨定於定位框底部邊線中央的提示膠囊 */
+    #alignment-pill {
+      position: absolute;
+      bottom: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(7, 11, 25, 0.92);
+      border: 1px solid rgba(0, 243, 255, 0.55);
+      color: #bae6fd;
+      padding: 4px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+    }
+
+    #alignment-box.aligned-active #alignment-pill {
+      border-color: #00f5d4;
+      color: #99f6e4;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #00f3ff;
+      flex-shrink: 0;
+    }
+
+    #alignment-box.aligned-active .status-dot {
+      background: #00f5d4;
+      box-shadow: 0 0 8px #00f5d4;
+    }
+
+    /* ==================== 4. 不擠壓、不直排的頂部三欄 HUD ==================== */
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      padding: 10px 14px;
+      pointer-events: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .hud-card {
+      background: rgba(11, 16, 33, 0.82);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 243, 255, 0.32);
+      border-radius: 14px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 左側欄：分數與連擊 */
+    .hud-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .score-box {
+      padding: 6px 14px;
+      min-width: 96px;
+    }
+
+    .hud-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #7dd3fc;
+      white-space: nowrap;
+    }
+
+    .score-value {
+      font-size: clamp(20px, 3vw, 28px);
+      font-weight: 900;
+      line-height: 1.1;
+      color: #00f3ff;
+      text-shadow: 0 0 12px rgba(0, 243, 255, 0.65);
+      white-space: nowrap;
+    }
+
+    .combo-box {
+      padding: 6px 12px;
+      border-color: rgba(244, 63, 94, 0.6);
+      background: rgba(45, 12, 34, 0.85);
+    }
+
+    .combo-value {
+      font-size: clamp(18px, 2.5vw, 24px);
+      font-weight: 900;
+      line-height: 1.1;
+      color: #fb7185;
+      text-shadow: 0 0 10px rgba(251, 113, 133, 0.7);
+      white-space: nowrap;
+    }
+
+    /* 中央欄：計時器與 2x 狂熱進度條 */
+    .hud-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .timer-box {
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .timer-value {
+      font-size: clamp(18px, 2.6vw, 24px);
+      font-weight: 900;
+      color: #e0f2fe;
+      line-height: 1.1;
+    }
+
+    .timer-value.rush-urgent {
+      color: #fb7185;
+      text-shadow: 0 0 10px rgba(251, 113, 133, 0.8);
+    }
+
+    /* 2x 狂熱極速展開條（於計時器正下方，不推擠左右） */
+    .fever-pill {
+      padding: 5px 12px;
+      border-radius: 12px;
+      background: linear-gradient(90deg, rgba(192, 38, 211, 0.9), rgba(245, 158, 11, 0.9));
+      border: 1px solid #fde047;
+      box-shadow: 0 0 18px rgba(232, 121, 249, 0.65);
+      min-width: 175px;
+      white-space: nowrap;
+    }
+
+    .fever-pill-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 900;
+      color: #fef9c3;
+    }
+
+    .fever-bar-track {
+      width: 100%;
+      height: 5px;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .fever-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #fef08a, #ffffff, #67e8f9);
+      transition: width 0.06s linear;
+    }
+
+    /* 右側欄：膠囊控制按鈕列 */
+    .hud-right {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .pill-btn {
+      pointer-events: auto;
+      white-space: nowrap;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .pill-btn:hover {
+      border-color: #00f3ff;
+      background: rgba(30, 41, 59, 0.95);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.95);
+    }
+
+    .pill-btn.active-green {
+      border-color: rgba(0, 245, 212, 0.65);
+      color: #5eead4;
+    }
+
+    .pill-btn.danger-btn {
+      border-color: rgba(244, 63, 94, 0.55);
+      color: #fda4af;
+    }
+
+    /* 靈敏度滑桿膠囊 */
+    .sensitivity-capsule {
+      pointer-events: auto;
+      white-space: nowrap;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #7dd3fc;
+    }
+
+    .sensitivity-capsule input[type="range"] {
+      width: 82px;
+      accent-color: #00f3ff;
+      cursor: pointer;
+    }
+
+    @media (max-width: 768px) {
+      #hud {
+        padding: 8px 10px;
+      }
+      .sensitivity-capsule input[type="range"] {
+        width: 64px;
+      }
+      .pill-btn, .sensitivity-capsule {
+        height: 32px;
+        padding: 0 9px;
+        font-size: 11px;
+      }
+      .score-box {
+        padding: 5px 10px;
+        min-width: 80px;
+      }
+      .timer-box {
+        padding: 5px 11px;
+      }
+    }
+
+    /* 左下角控制模式狀態徽章 & 提示訊息 */
+    #input-status-badge {
+      position: fixed;
+      bottom: 12px;
+      left: 14px;
+      z-index: 18;
+      pointer-events: auto;
+      background: rgba(11, 16, 33, 0.84);
+      border: 1px solid rgba(0, 243, 255, 0.35);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #bae6fd;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    #toast-message {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid #00f3ff;
+      color: #e0f2fe;
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+    }
+
+    /* ==================== 5. 防裁切、可捲動置中彈窗 (開始 & 結算) ==================== */
+    .overlay-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(7, 9, 19, 0.82);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 520px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 22px;
+      border-radius: 18px;
+      background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(9, 13, 28, 0.98));
+      border: 1px solid rgba(0, 243, 255, 0.42);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75), 0 0 32px rgba(0, 243, 255, 0.16);
+    }
+
+    .modal-card::-webkit-scrollbar {
+      width: 6px;
+    }
+    .modal-card::-webkit-scrollbar-thumb {
+      background: rgba(0, 243, 255, 0.35);
+      border-radius: 999px;
+    }
+
+    .modal-header {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .modal-badge {
+      display: inline-block;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: rgba(0, 243, 255, 0.14);
+      border: 1px solid rgba(0, 243, 255, 0.4);
+      color: #67e8f9;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+    }
+
+    .modal-title {
+      font-size: clamp(24px, 4.5vw, 32px);
+      font-weight: 900;
+      background: linear-gradient(90deg, #00f3ff, #e879f9, #fde047);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.25;
+    }
+
+    .modal-subtitle {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-top: 4px;
+      line-height: 1.5;
+    }
+
+    /* 2x2 道具說明網格 */
+    .items-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .item-card {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .item-icon {
+      font-size: 24px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .item-info-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+
+    .item-info-desc {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    /* 模式與設定區塊 */
+    .settings-panel {
+      background: rgba(7, 11, 24, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mode-switch-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .mode-option-btn {
+      padding: 10px 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.75);
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .mode-option-btn.selected {
+      border-color: #00f3ff;
+      background: rgba(0, 243, 255, 0.16);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(0, 243, 255, 0.25);
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+
+    .setting-row input[type="range"] {
+      flex: 1;
+      accent-color: #00f3ff;
+      cursor: pointer;
+    }
+
+    /* 主行動按鈕列 */
+    .action-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .primary-cta {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(90deg, #06b6d4, #3b82f6, #d946ef);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 6px 22px rgba(6, 182, 212, 0.45);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .primary-cta:hover {
+      filter: brightness(1.1);
+    }
+
+    .primary-cta:active {
+      transform: scale(0.98);
+    }
+
+    .secondary-cta {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: rgba(30, 41, 59, 0.7);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .secondary-cta:hover {
+      background: rgba(51, 65, 85, 0.85);
+      border-color: #38bdf8;
+    }
+
+    /* 結算統計網格 */
+    .stats-summary {
+      background: rgba(7, 11, 24, 0.82);
+      border: 1px solid rgba(0, 243, 255, 0.25);
+      border-radius: 14px;
+      padding: 16px;
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .final-score-num {
+      font-size: clamp(34px, 6vw, 46px);
+      font-weight: 900;
+      color: #00f3ff;
+      text-shadow: 0 0 18px rgba(0, 243, 255, 0.7);
+      margin: 4px 0 12px;
+    }
+
+    .stats-subgrid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 12px;
+    }
+
+    .stat-mini {
+      background: rgba(15, 23, 42, 0.8);
+      border-radius: 10px;
+      padding: 8px 4px;
+    }
+
+    .stat-mini-label {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .stat-mini-val {
+      font-size: 16px;
+      font-weight: 900;
+      color: #f8fafc;
+      margin-top: 2px;
+    }
+  </style>
+</head>
+<body>
+  <!-- ==================== 主遊戲滿版容器 ==================== -->
+  <div id="game-container">
+    <!-- 鏡像攝影機影像層 -->
+    <video id="webcam-video" autoplay playsinline muted></video>
+
+    <!-- 遊戲主互動畫布 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 2x 狂熱模式全螢幕外框特效 -->
+    <div id="fever-border" class="hidden"></div>
+
+    <!-- ==================== 視訊定位框 (安全邊距，絕不重疊 HUD) ==================== -->
+    <div id="alignment-layer">
+      <div id="alignment-box">
+        <span class="corner-mark corner-tl"></span>
+        <span class="corner-mark corner-tr"></span>
+        <span class="corner-mark corner-bl"></span>
+        <span class="corner-mark corner-br"></span>
+
+        <!-- 中央上半身與雙手揮動範圍半透明虛線人形輪廓 -->
+        <svg class="silhouette-svg" viewBox="0 0 220 200" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="6 6">
+          <!-- 頭部 -->
+          <circle cx="110" cy="48" r="24" />
+          <!-- 肩膀與上半身 -->
+          <path d="M 52 178 C 52 118, 72 90, 110 90 C 148 90, 168 118, 168 178" />
+          <!-- 左手揮動軌跡弧線 -->
+          <path d="M 32 58 Q 8 104 34 148" stroke-width="2.6" />
+          <path d="M 22 72 L 32 58 L 42 70" stroke-dasharray="none" stroke-width="2.2" />
+          <!-- 右手揮動軌跡弧線 -->
+          <path d="M 188 58 Q 212 104 186 148" stroke-width="2.6" />
+          <path d="M 178 70 L 188 58 L 198 72" stroke-dasharray="none" stroke-width="2.2" />
+        </svg>
+
+        <!-- 錨定於定位框底部邊線中央的提示膠囊 -->
+        <div id="alignment-pill">
+          <span class="status-dot"></span>
+          <span id="alignment-text">請將上半身與雙手置於框內</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 頂部三欄式不擠壓 HUD ==================== -->
+    <header id="hud" class="hidden">
+      <!-- 左側欄：分數與連擊 -->
+      <div class="hud-left">
+        <div class="hud-card score-box">
+          <div class="hud-label">SCORE 得分</div>
+          <div id="hud-score" class="score-value font-arcade">0</div>
+        </div>
+        <div id="hud-combo-box" class="hud-card combo-box hidden">
+          <div class="hud-label" style="color:#fda4af;">COMBO</div>
+          <div id="hud-combo" class="combo-value font-arcade">x2</div>
+        </div>
+      </div>
+
+      <!-- 中央欄：計時器與 2x 狂熱極速進度條 -->
+      <div class="hud-center">
+        <div class="hud-card timer-box">
+          <span id="hud-mode-icon">⏱️</span>
+          <div>
+            <div id="hud-mode-label" class="hud-label">剩餘時間</div>
+            <div id="hud-timer" class="timer-value font-arcade">60s</div>
+          </div>
+        </div>
+
+        <!-- 2x 狂熱極速展開條（正下方，不推擠左右） -->
+        <div id="hud-fever-pill" class="fever-pill hidden">
+          <div class="fever-pill-header">
+            <span>⚡ 2x 狂熱極速</span>
+            <span id="hud-fever-time" class="font-arcade">5.0s</span>
+          </div>
+          <div class="fever-bar-track">
+            <div id="hud-fever-bar" class="fever-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側欄：精簡膠囊控制按鈕列 -->
+      <div class="hud-right">
+        <button id="btn-hud-align" type="button" class="pill-btn active-green" title="切換視訊定位框">
+          🎯 <span id="hud-align-label">定位框：開</span>
+        </button>
+
+        <div class="sensitivity-capsule" title="調整體感靈敏度">
+          <span>靈敏度</span>
+          <input id="hud-sensitivity" type="range" min="15" max="85" value="55" />
+          <span id="hud-sens-val" class="font-arcade">55</span>
+        </div>
+
+        <button id="btn-hud-mute" type="button" class="pill-btn" title="音效開關">
+          <span id="hud-mute-icon">🔊</span>
+        </button>
+
+        <button id="btn-hud-restart" type="button" class="pill-btn danger-btn" title="重新開始或返回選單">
+          🔄 <span>重來</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 左下角控制模式狀態徽章（可點擊切換鏡頭/滑鼠觸控） -->
+    <button id="input-status-badge" type="button" class="hidden" title="點擊切換控制模式">
+      <span id="input-status-icon">📷</span>
+      <span id="input-status-text">鏡頭體感模式</span>
+    </button>
+
+    <!-- 系統浮動通知（取代 alert） -->
+    <div id="toast-message" class="hidden"></div>
+
+    <!-- ==================== 開始畫面覆蓋層（防裁切可捲動） ==================== -->
+    <div id="start-overlay" class="overlay-backdrop">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span class="modal-badge">NEON MOTION ARCADE // 體感街機</span>
+          <h1 class="modal-title">霓虹體感大作戰</h1>
+          <p class="modal-subtitle">對齊視訊定位框揮動雙手，擊破霓虹能量目標並閃避紅光炸彈！</p>
+        </div>
+
+        <!-- 2x2 道具說明網格 -->
+        <div class="items-grid">
+          <div class="item-card">
+            <span class="item-icon">🌟</span>
+            <div>
+              <div class="item-info-title">能量星 +100</div>
+              <div class="item-info-desc">累積連擊，2x期間得200分</div>
+            </div>
+          </div>
+          <div class="item-card">
+            <span class="item-icon">💎</span>
+            <div>
+              <div class="item-info-title">霓虹水晶 +250</div>
+              <div class="item-info-desc">高速移動高分目標（2x得500）</div>
+            </div>
+          </div>
+          <div class="item-card">
+            <span class="item-icon">⚡</span>
+            <div>
+              <div class="item-info-title">2x 狂熱閃電</div>
+              <div class="item-info-desc">5秒得分雙倍＋目標極速加速！</div>
+            </div>
+          </div>
+          <div class="item-card">
+            <span class="item-icon">💣</span>
+            <div>
+              <div class="item-info-title">紅光炸彈 -200</div>
+              <div class="item-info-desc">扣200分與3秒時間並重置連擊</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模式與靈敏度設定 -->
+        <div class="settings-panel">
+          <div class="mode-switch-row">
+            <button id="mode-arcade-btn" type="button" class="mode-option-btn selected">
+              ⏱️ 60秒限時挑戰
+            </button>
+            <button id="mode-zen-btn" type="button" class="mode-option-btn">
+              ♾️ 無盡練習模式
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <span>🎛️ 體感靈敏度</span>
+            <input id="start-sensitivity" type="range" min="15" max="85" value="55" />
+            <span id="start-sens-val" class="font-arcade" style="color:#00f3ff;">55%</span>
+          </div>
+
+          <div class="setting-row">
+            <span>🎯 視訊定位框輔助</span>
+            <button id="btn-start-align" type="button" class="pill-btn active-green">
+              定位框：開啟
+            </button>
+          </div>
+        </div>
+
+        <!-- 啟動按鈕 -->
+        <div class="action-buttons">
+          <button id="btn-launch-camera" type="button" class="primary-cta">
+            📷 開啟鏡頭開始體感挑戰
+          </button>
+          <button id="btn-launch-mouse" type="button" class="secondary-cta">
+            🖱️ 使用滑鼠 / 觸控模式遊玩
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 結算畫面覆蓋層（防裁切可捲動） ==================== -->
+    <div id="gameover-overlay" class="overlay-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span id="new-record-tag" class="modal-badge hidden" style="border-color:#fde047;color:#fef08a;">🏆 打破最高紀錄！</span>
+          <h2 class="modal-title">挑戰結算</h2>
+          <p class="modal-subtitle">精彩的體感反應表現！</p>
+        </div>
+
+        <div class="stats-summary">
+          <div class="hud-label" style="font-size:12px;">FINAL SCORE 最終得分</div>
+          <div id="final-score" class="final-score-num font-arcade">0</div>
+
+          <div class="stats-subgrid">
+            <div class="stat-mini">
+              <div class="stat-mini-label">最高連擊</div>
+              <div id="final-combo" class="stat-mini-val font-arcade" style="color:#fb7185;">x0</div>
+            </div>
+            <div class="stat-mini">
+              <div class="stat-mini-label">擊破目標</div>
+              <div id="final-hits" class="stat-mini-val font-arcade" style="color:#fde047;">0</div>
+            </div>
+            <div class="stat-mini">
+              <div class="stat-mini-label">雙倍極速</div>
+              <div id="final-fevers" class="stat-mini-val font-arcade" style="color:#67e8f9;">0 次</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-buttons">
+          <button id="btn-play-again" type="button" class="primary-cta">
+            🔄 再玩一局
+          </button>
+          <button id="btn-return-menu" type="button" class="secondary-cta">
+            🏠 返回主選單
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== 1. Web Audio API 街機音效合成器 ====================
+    class ArcadeSoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+      }
+
+      // 能量星擊破音效（連擊升調 + 狂熱高音加速）
+      playStar(combo = 1, isFever = false) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const boost = Math.min(combo * 26, 440) + (isFever ? 190 : 0);
+        const dur = isFever ? 0.11 : 0.15;
+
+        osc.type = isFever ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(520 + boost, now);
+        osc.frequency.exponentialRampToValueAtTime(1040 + boost, now + dur);
+
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.01);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      }
+
+      // 霓虹水晶擊破音效（雙音階清脆和弦）
+      playCrystal(combo = 1, isFever = false) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const boost = Math.min(combo * 28, 460) + (isFever ? 220 : 0);
+        const step = isFever ? 0.028 : 0.04;
+
+        [660 + boost, 1320 + boost].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + idx * step);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.28, now + idx * step + 0.15);
+
+          gain.gain.setValueAtTime(0.2, now + idx * step);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * step + 0.16);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * step);
+          osc.stop(now + idx * step + 0.17);
+        });
+      }
+
+      // 啟動 2x 狂熱極速音效（高音快速琶音）
+      playFever() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now + i * 0.045);
+
+          gain.gain.setValueAtTime(0.16, now + i * 0.045);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.22);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.045);
+          osc.stop(now + i * 0.045 + 0.23);
+        });
+      }
+
+      // 紅光炸彈低頻爆炸音效
+      playBomb() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.36);
+
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      }
+
+      // 結算音效
+      playGameOver() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const notes = [587.33, 523.25, 440, 392];
+        notes.forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.11);
+          gain.gain.setValueAtTime(0.2, now + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.28);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.11);
+          osc.stop(now + i * 0.11 + 0.3);
+        });
+      }
+    }
+
+    const sound = new ArcadeSoundEngine();
+
+    // ==================== 2. DOM 元素與遊戲狀態定義 ====================
+    const video = document.getElementById('webcam-video');
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // 160x120 離屏畫布進行高效灰階幀差體感偵測
+    const MOTION_W = 160;
+    const MOTION_H = 120;
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = MOTION_W;
+    offCanvas.height = MOTION_H;
+    const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+    let prevGrayFrame = null;
+    const motionGrid = new Float32Array(MOTION_W * MOTION_H);
+
+    const ui = {
+      feverBorder: document.getElementById('fever-border'),
+      alignmentLayer: document.getElementById('alignment-layer'),
+      alignmentBox: document.getElementById('alignment-box'),
+      alignmentText: document.getElementById('alignment-text'),
+
+      hud: document.getElementById('hud'),
+      hudScore: document.getElementById('hud-score'),
+      hudComboBox: document.getElementById('hud-combo-box'),
+      hudCombo: document.getElementById('hud-combo'),
+      hudModeIcon: document.getElementById('hud-mode-icon'),
+      hudModeLabel: document.getElementById('hud-mode-label'),
+      hudTimer: document.getElementById('hud-timer'),
+      hudFeverPill: document.getElementById('hud-fever-pill'),
+      hudFeverTime: document.getElementById('hud-fever-time'),
+      hudFeverBar: document.getElementById('hud-fever-bar'),
+
+      btnHudAlign: document.getElementById('btn-hud-align'),
+      hudAlignLabel: document.getElementById('hud-align-label'),
+      hudSensitivity: document.getElementById('hud-sensitivity'),
+      hudSensVal: document.getElementById('hud-sens-val'),
+      btnHudMute: document.getElementById('btn-hud-mute'),
+      hudMuteIcon: document.getElementById('hud-mute-icon'),
+      btnHudRestart: document.getElementById('btn-hud-restart'),
+
+      inputStatusBadge: document.getElementById('input-status-badge'),
+      inputStatusIcon: document.getElementById('input-status-icon'),
+      inputStatusText: document.getElementById('input-status-text'),
+      toastMessage: document.getElementById('toast-message'),
+
+      startOverlay: document.getElementById('start-overlay'),
+      modeArcadeBtn: document.getElementById('mode-arcade-btn'),
+      modeZenBtn: document.getElementById('mode-zen-btn'),
+      startSensitivity: document.getElementById('start-sensitivity'),
+      startSensVal: document.getElementById('start-sens-val'),
+      btnStartAlign: document.getElementById('btn-start-align'),
+      btnLaunchCamera: document.getElementById('btn-launch-camera'),
+      btnLaunchMouse: document.getElementById('btn-launch-mouse'),
+
+      gameoverOverlay: document.getElementById('gameover-overlay'),
+      newRecordTag: document.getElementById('new-record-tag'),
+      finalScore: document.getElementById('final-score'),
+      finalCombo: document.getElementById('final-combo'),
+      finalHits: document.getElementById('final-hits'),
+      finalFevers: document.getElementById('final-fevers'),
+      btnPlayAgain: document.getElementById('btn-play-again'),
+      btnReturnMenu: document.getElementById('btn-return-menu')
+    };
+
+    const state = {
+      screen: 'START',        // 'START' | 'PLAYING' | 'GAMEOVER'
+      mode: 'ARCADE',         // 'ARCADE' (60秒) | 'ZEN' (無盡)
+      inputMode: 'MOUSE',     // 'CAMERA' | 'MOUSE'
+      cameraReady: false,
+      cameraStream: null,
+
+      score: 0,
+      highScore: parseInt(localStorage.getItem('neonMotionBestScore') || '0', 10),
+      combo: 0,
+      maxCombo: 0,
+      hits: 0,
+      feverCount: 0,
+      comboTimer: 0,
+
+      timeLeft: 60,
+      feverTimer: 0,
+      feverDuration: 5.0,
+
+      sensitivity: 55,
+      showAlignmentBox: true,
+      inBoxEnergy: 0,
+
+      spawnTimer: 0.3,
+      shakeTime: 0,
+      shakeIntensity: 0,
+      redFlashAlpha: 0,
+
+      targets: [],
+      particles: [],
+      ripples: [],
+      popups: [],
+      speedLines: [],
+
+      pointer: {
+        x: 0,
+        y: 0,
+        prevX: 0,
+        prevY: 0,
+        active: false,
+        trail: []
+      }
+    };
+
+    // ==================== 3. 畫布自適應尺寸與輔助函式 ====================
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      ui.toastMessage.textContent = msg;
+      ui.toastMessage.classList.remove('hidden');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        ui.toastMessage.classList.add('hidden');
+      }, 2800);
+    }
+
+    function syncSensitivity(val) {
+      state.sensitivity = parseInt(val, 10);
+      ui.startSensitivity.value = state.sensitivity;
+      ui.hudSensitivity.value = state.sensitivity;
+      ui.startSensVal.textContent = `${state.sensitivity}%`;
+      ui.hudSensVal.textContent = `${state.sensitivity}`;
+    }
+
+    ui.startSensitivity.addEventListener('input', (e) => syncSensitivity(e.target.value));
+    ui.hudSensitivity.addEventListener('input', (e) => syncSensitivity(e.target.value));
+
+    function toggleAlignmentBox() {
+      state.showAlignmentBox = !state.showAlignmentBox;
+      if (state.showAlignmentBox) {
+        ui.alignmentLayer.classList.remove('hidden');
+        ui.btnStartAlign.textContent = '定位框：開啟';
+        ui.btnStartAlign.classList.add('active-green');
+        ui.hudAlignLabel.textContent = '定位框：開';
+        ui.btnHudAlign.classList.add('active-green');
+      } else {
+        ui.alignmentLayer.classList.add('hidden');
+        ui.btnStartAlign.textContent = '定位框：關閉';
+        ui.btnStartAlign.classList.remove('active-green');
+        ui.hudAlignLabel.textContent = '定位框：關';
+        ui.btnHudAlign.classList.remove('active-green');
+      }
+    }
+
+    ui.btnStartAlign.addEventListener('click', toggleAlignmentBox);
+    ui.btnHudAlign.addEventListener('click', toggleAlignmentBox);
+
+    function updateInputStatusUI() {
+      if (state.inputMode === 'CAMERA') {
+        ui.inputStatusIcon.textContent = '📷';
+        ui.inputStatusText.textContent = '鏡頭體感模式（點擊切換）';
+        video.style.opacity = '0.36';
+      } else {
+        ui.inputStatusIcon.textContent = '🖱️';
+        ui.inputStatusText.textContent = '滑鼠 / 觸控模式（點擊切換）';
+        video.style.opacity = '0';
+      }
+    }
+
+    // ==================== 4. 攝影機啟動與幀差動態偵測 ====================
+    async function enableCameraMode() {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('瀏覽器不支援攝影機存取');
+        }
+        if (!state.cameraStream) {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          });
+          state.cameraStream = stream;
+          video.srcObject = stream;
+          await video.play();
+        }
+        state.cameraReady = true;
+        state.inputMode = 'CAMERA';
+        prevGrayFrame = null;
+        motionGrid.fill(0);
+        updateInputStatusUI();
+        return true;
+      } catch (err) {
+        state.cameraReady = false;
+        state.inputMode = 'MOUSE';
+        updateInputStatusUI();
+        showToast('無法開啟鏡頭，已自動切換為滑鼠 / 觸控模式！');
+        return false;
+      }
+    }
+
+    function processCameraMotion() {
+      // 衰減上一幀的動態網格能量
+      for (let i = 0; i < motionGrid.length; i++) {
+        motionGrid[i] *= 0.72;
+      }
+
+      if (state.inputMode !== 'CAMERA' || !state.cameraReady || video.readyState < 2) {
+        state.inBoxEnergy = 0;
+        return;
+      }
+
+      // 水平鏡像繪製至 160x120 離屏畫布
+      offCtx.save();
+      offCtx.translate(MOTION_W, 0);
+      offCtx.scale(-1, 1);
+      offCtx.drawImage(video, 0, 0, MOTION_W, MOTION_H);
+      offCtx.restore();
+
+      const imgData = offCtx.getImageData(0, 0, MOTION_W, MOTION_H).data;
+      const total = MOTION_W * MOTION_H;
+      const currGray = new Uint8Array(total);
+
+      // 根據靈敏度計算灰階差異門檻 (15~85 -> 門檻 68~16)
+      const threshold = Math.round(80 - state.sensitivity * 0.75);
+
+      // 對應視訊定位框在 160x120 中的中央感應區域
+      const minX = Math.floor(MOTION_W * 0.16);
+      const maxX = Math.floor(MOTION_W * 0.84);
+      const minY = Math.floor(MOTION_H * 0.14);
+      const maxY = Math.floor(MOTION_H * 0.88);
+
+      let inBoxHits = 0;
+      const spawnPoints = [];
+
+      for (let i = 0; i < total; i++) {
+        const idx = i * 4;
+        const gray = (imgData[idx] * 77 + imgData[idx + 1] * 150 + imgData[idx + 2] * 29) >> 8;
+        currGray[i] = gray;
+
+        if (prevGrayFrame) {
+          const diff = Math.abs(gray - prevGrayFrame[i]);
+          if (diff > threshold) {
+            const energy = Math.min(1, (diff - threshold) / 48 + 0.45);
+            motionGrid[i] = Math.max(motionGrid[i], energy);
+
+            const gx = i % MOTION_W;
+            const gy = (i / MOTION_W) | 0;
+            if (gx >= minX && gx <= maxX && gy >= minY && gy <= maxY) {
+              inBoxHits++;
+            }
+
+            if (i % 7 === 0 && Math.random() < 0.28) {
+              spawnPoints.push({
+                x: (gx / MOTION_W) * canvas.width,
+                y: (gy / MOTION_H) * canvas.height,
+                energy
+              });
+            }
+          }
+        }
+      }
+
+      prevGrayFrame = currGray;
+      const normalized = Math.min(1, inBoxHits / 42);
+      state.inBoxEnergy = state.inBoxEnergy * 0.68 + normalized * 0.32;
+
+      // 生成霓虹體感能量波紋
+      const cap = Math.min(spawnPoints.length, 16);
+      for (let k = 0; k < cap; k++) {
+        const pt = spawnPoints[k];
+        state.ripples.push({
+          x: pt.x,
+          y: pt.y,
+          radius: 5,
+          maxRadius: 20 + pt.energy * 18,
+          alpha: 0.72,
+          color: Math.random() > 0.45 ? '#00f3ff' : '#ff00ea'
+        });
+      }
+    }
+
+    // ==================== 5. 滑鼠與觸控備援交互 ====================
+    function handlePointerMove(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      state.pointer.prevX = state.pointer.active ? state.pointer.x : x;
+      state.pointer.prevY = state.pointer.active ? state.pointer.y : y;
+      state.pointer.x = x;
+      state.pointer.y = y;
+      state.pointer.active = true;
+
+      state.pointer.trail.push({ x, y, alpha: 1.0 });
+      if (state.pointer.trail.length > 18) state.pointer.trail.shift();
+
+      if (state.inputMode === 'MOUSE' && Math.random() < 0.55) {
+        state.ripples.push({
+          x,
+          y,
+          radius: 6,
+          maxRadius: 26,
+          alpha: 0.8,
+          color: state.feverTimer > 0 ? '#ff00ea' : '#00f3ff'
+        });
+      }
+    }
+
+    canvas.addEventListener('mousemove', (e) => handlePointerMove(e.clientX, e.clientY));
+    canvas.addEventListener('mousedown', (e) => handlePointerMove(e.clientX, e.clientY));
+    canvas.addEventListener('mouseleave', () => { state.pointer.active = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', () => {
+      state.pointer.active = false;
+    });
+
+    // ==================== 6. 目標生成、碰撞判定與計分邏輯 ====================
+    function spawnTarget() {
+      const margin = Math.max(48, canvas.width * 0.1);
+      const x = margin + Math.random() * (canvas.width - margin * 2);
+
+      const roll = Math.random();
+      let type = 'STAR';
+      if (roll < 0.54) type = 'STAR';        // 54% 能量星
+      else if (roll < 0.78) type = 'CRYSTAL'; // 24% 霓虹水晶
+      else if (roll < 0.87) type = 'FEVER';   // 9%  2x 狂熱閃電
+      else type = 'BOMB';                     // 13% 紅光炸彈
+
+      const isRush = state.mode === 'ARCADE' && state.timeLeft <= 15;
+      const isFever = state.feverTimer > 0;
+      const rushMult = isRush ? 1.3 : 1.0;
+      const feverSpeedMult = isFever ? 1.6 : 1.0;
+      const baseR = canvas.width < 640 ? 27 : 33;
+
+      const specs = {
+        STAR: {
+          radius: baseR,
+          vy: (155 + Math.random() * 85) * rushMult * feverSpeedMult,
+          vx: (Math.random() - 0.5) * 75 * feverSpeedMult,
+          color: '#ffd700',
+          emoji: '🌟'
+        },
+        CRYSTAL: {
+          radius: baseR * 0.9,
+          vy: (230 + Math.random() * 105) * rushMult * feverSpeedMult,
+          vx: (Math.random() - 0.5) * 145 * feverSpeedMult,
+          color: '#00f3ff',
+          emoji: '💎'
+        },
+        FEVER: {
+          radius: baseR * 1.04,
+          vy: (185 + Math.random() * 80) * rushMult,
+          vx: Math.sin(Date.now() * 0.003) * 90,
+          color: '#ff00ea',
+          emoji: '⚡'
+        },
+        BOMB: {
+          radius: baseR * 0.95,
+          // 炸彈維持原速（僅隨最後15秒衝刺微調），確保高速雙倍下仍可公平閃避
+          vy: (165 + Math.random() * 80) * rushMult,
+          vx: (Math.random() - 0.5) * 55,
+          color: '#ff2a4b',
+          emoji: '💣'
+        }
+      };
+
+      const cfg = specs[type];
+      state.targets.push({
+        type,
+        x,
+        y: -cfg.radius - 12,
+        vx: cfg.vx,
+        vy: cfg.vy,
+        radius: cfg.radius,
+        color: cfg.color,
+        emoji: cfg.emoji,
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 3.4,
+        pulse: Math.random() * Math.PI * 2,
+        trail: []
+      });
+    }
+
+    function checkTargetCollision(target) {
+      // 模式 A：滑鼠/觸控光軌碰撞
+      if (state.inputMode === 'MOUSE') {
+        if (!state.pointer.active) return false;
+        const dx = target.x - state.pointer.x;
+        const dy = target.y - state.pointer.y;
+        const hitR = target.radius + 20;
+        return (dx * dx + dy * dy) <= hitR * hitR;
+      }
+
+      // 模式 B：鏡頭幀差網格碰撞
+      const hitR = target.radius * 1.15;
+      const gxMin = Math.max(0, Math.floor(((target.x - hitR) / canvas.width) * MOTION_W));
+      const gxMax = Math.min(MOTION_W - 1, Math.ceil(((target.x + hitR) / canvas.width) * MOTION_W));
+      const gyMin = Math.max(0, Math.floor(((target.y - hitR) / canvas.height) * MOTION_H));
+      const gyMax = Math.min(MOTION_H - 1, Math.ceil(((target.y + hitR) / canvas.height) * MOTION_H));
+
+      let activeCells = 0;
+      let totalCells = 0;
+      for (let gy = gyMin; gy <= gyMax; gy++) {
+        for (let gx = gxMin; gx <= gxMax; gx++) {
+          totalCells++;
+          if (motionGrid[gy * MOTION_W + gx] > 0.35) {
+            activeCells++;
+          }
+        }
+      }
+      return totalCells > 0 && (activeCells / totalCells) >= 0.22;
+    }
+
+    function spawnExplosion(x, y, color, count = 22) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const speed = 90 + Math.random() * 260;
+        state.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 2.5 + Math.random() * 4.5,
+          color,
+          alpha: 1,
+          decay: 1.5 + Math.random() * 1.1
+        });
+      }
+    }
+
+    function spawnPopup(x, y, text, color, scale = 1) {
+      state.popups.push({
+        x,
+        y,
+        text,
+        color,
+        scale,
+        vy: -75,
+        alpha: 1
+      });
+    }
+
+    function handleTargetHit(target) {
+      const isFever = state.feverTimer > 0;
+      const mult = isFever ? 2 : 1;
+
+      if (target.type === 'STAR') {
+        state.combo += 1;
+        state.comboTimer = 2.8;
+        state.hits += 1;
+        const pts = 100 * mult;
+        state.score += pts;
+
+        sound.playStar(state.combo, isFever);
+        spawnExplosion(target.x, target.y, '#ffd700', isFever ? 26 : 18);
+        spawnPopup(target.x, target.y, isFever ? `+${pts} (2x!)` : `+${pts}`, '#ffd700', isFever ? 1.22 : 1);
+      } else if (target.type === 'CRYSTAL') {
+        state.combo += 2;
+        state.comboTimer = 2.8;
+        state.hits += 1;
+        const pts = 250 * mult;
+        state.score += pts;
+
+        sound.playCrystal(state.combo, isFever);
+        spawnExplosion(target.x, target.y, '#00f3ff', isFever ? 32 : 24);
+        spawnPopup(target.x, target.y, isFever ? `+${pts} (2x!)` : `+${pts}`, '#00f3ff', 1.28);
+      } else if (target.type === 'FEVER') {
+        state.combo += 1;
+        state.comboTimer = 3.2;
+        state.hits += 1;
+        state.feverTimer = state.feverDuration;
+        state.feverCount += 1;
+        state.score += 300;
+
+        // 場上現有能量星與水晶瞬間加速 1.6 倍
+        state.targets.forEach((t) => {
+          if (t.type === 'STAR' || t.type === 'CRYSTAL') {
+            t.vy *= 1.6;
+            t.vx *= 1.6;
+          }
+        });
+
+        sound.playFever();
+        state.shakeTime = 0.22;
+        state.shakeIntensity = 9;
+        spawnExplosion(target.x, target.y, '#ff00ea', 36);
+        spawnPopup(target.x, target.y - 8, '⚡ 2x 極速狂熱啟動！', '#f0abfc', 1.38);
+      } else if (target.type === 'BOMB') {
+        // 炸彈扣 200 分、重置連擊，限時模式下額外扣 3 秒
+        state.score = Math.max(0, state.score - 200);
+        state.combo = 0;
+        state.comboTimer = 0;
+        if (state.mode === 'ARCADE') {
+          state.timeLeft = Math.max(0, state.timeLeft - 3);
+        }
+        state.redFlashAlpha = 0.55;
+        state.shakeTime = 0.34;
+        state.shakeIntensity = 15;
+
+        sound.playBomb();
+        spawnExplosion(target.x, target.y, '#ff2a4b', 34);
+        spawnPopup(
+          target.x,
+          target.y,
+          state.mode === 'ARCADE' ? '-200分 / -3秒!' : '-200分 炸彈!',
+          '#fb7185',
+          1.28
+        );
+      }
+
+      if (state.combo > state.maxCombo) {
+        state.maxCombo = state.combo;
+      }
+      if (state.score > state.highScore) {
+        state.highScore = state.score;
+        localStorage.setItem('neonMotionBestScore', String(state.highScore));
+      }
+    }
+
+    // ==================== 7. HUD 與遊戲流程控制 ====================
+    function updateHudUI() {
+      ui.hudScore.textContent = state.score;
+
+      if (state.combo >= 2) {
+        ui.hudComboBox.classList.remove('hidden');
+        ui.hudCombo.textContent = `x${state.combo}`;
+      } else {
+        ui.hudComboBox.classList.add('hidden');
+      }
+
+      // 2x 狂熱進度條與邊框
+      if (state.feverTimer > 0) {
+        ui.hudFeverPill.classList.remove('hidden');
+        ui.feverBorder.classList.remove('hidden');
+        ui.hudFeverTime.textContent = `${state.feverTimer.toFixed(1)}s`;
+        const pct = Math.max(0, Math.min(100, (state.feverTimer / state.feverDuration) * 100));
+        ui.hudFeverBar.style.width = `${pct}%`;
+      } else {
+        ui.hudFeverPill.classList.add('hidden');
+        ui.feverBorder.classList.add('hidden');
+      }
+
+      // 視訊定位框即時偵測回饋
+      if (state.showAlignmentBox) {
+        const active = state.inputMode === 'CAMERA'
+          ? state.inBoxEnergy > 0.16
+          : state.pointer.active;
+
+        if (active) {
+          ui.alignmentBox.classList.add('aligned-active');
+          ui.alignmentText.textContent = '✓ 定位準確！持續揮動雙手擊破目標';
+        } else {
+          ui.alignmentBox.classList.remove('aligned-active');
+          ui.alignmentText.textContent = '請將上半身與雙手置於框內';
+        }
+      }
+
+      // 計時器顯示
+      if (state.mode === 'ARCADE') {
+        ui.hudModeIcon.textContent = '⏱️';
+        ui.hudModeLabel.textContent = '剩餘時間';
+        const sec = Math.ceil(state.timeLeft);
+        ui.hudTimer.textContent = `${sec}s`;
+        if (sec <= 15) {
+          ui.hudTimer.classList.add('rush-urgent');
+        } else {
+          ui.hudTimer.classList.remove('rush-urgent');
+        }
+      } else {
+        ui.hudModeIcon.textContent = '♾️';
+        ui.hudModeLabel.textContent = '無盡模式';
+        ui.hudTimer.textContent = 'ZEN';
+        ui.hudTimer.classList.remove('rush-urgent');
+      }
+    }
+
+    function startNewGame() {
+      sound.init();
+      state.screen = 'PLAYING';
+      state.score = 0;
+      state.combo = 0;
+      state.maxCombo = 0;
+      state.hits = 0;
+      state.feverCount = 0;
+      state.comboTimer = 0;
+      state.timeLeft = 60;
+      state.feverTimer = 0;
+      state.targets = [];
+      state.particles = [];
+      state.popups = [];
+      state.speedLines = [];
+      state.spawnTimer = 0.25;
+      state.redFlashAlpha = 0;
+
+      ui.startOverlay.classList.add('hidden');
+      ui.gameoverOverlay.classList.add('hidden');
+      ui.hud.classList.remove('hidden');
+      ui.inputStatusBadge.classList.remove('hidden');
+      updateInputStatusUI();
+      updateHudUI();
+    }
+
+    function finishGame() {
+      state.screen = 'GAMEOVER';
+      state.feverTimer = 0;
+      ui.feverBorder.classList.add('hidden');
+      ui.hudFeverPill.classList.add('hidden');
+      sound.playGameOver();
+
+      const prevBest = parseInt(localStorage.getItem('neonMotionPrevBest') || '0', 10);
+      const isNewRecord = state.score > 0 && state.score >= state.highScore && state.score > prevBest;
+      localStorage.setItem('neonMotionPrevBest', String(state.highScore));
+
+      ui.finalScore.textContent = state.score;
+      ui.finalCombo.textContent = `x${state.maxCombo}`;
+      ui.finalHits.textContent = state.hits;
+      ui.finalFevers.textContent = `${state.feverCount} 次`;
+
+      if (isNewRecord) ui.newRecordTag.classList.remove('hidden');
+      else ui.newRecordTag.classList.add('hidden');
+
+      ui.gameoverOverlay.classList.remove('hidden');
+    }
+
+    function returnToMenu() {
+      state.screen = 'START';
+      state.feverTimer = 0;
+      state.targets = [];
+      ui.feverBorder.classList.add('hidden');
+      ui.hud.classList.add('hidden');
+      ui.inputStatusBadge.classList.add('hidden');
+      ui.gameoverOverlay.classList.add('hidden');
+      ui.startOverlay.classList.remove('hidden');
+    }
+
+    // ==================== 8. 按鈕事件綁定 ====================
+    ui.modeArcadeBtn.addEventListener('click', () => {
+      state.mode = 'ARCADE';
+      ui.modeArcadeBtn.classList.add('selected');
+      ui.modeZenBtn.classList.remove('selected');
+    });
+
+    ui.modeZenBtn.addEventListener('click', () => {
+      state.mode = 'ZEN';
+      ui.modeZenBtn.classList.add('selected');
+      ui.modeArcadeBtn.classList.remove('selected');
+    });
+
+    ui.btnLaunchCamera.addEventListener('click', async () => {
+      sound.init();
+      ui.btnLaunchCamera.textContent = '⏳ 正在啟動鏡頭...';
+      await enableCameraMode();
+      ui.btnLaunchCamera.textContent = '📷 開啟鏡頭開始體感挑戰';
+      startNewGame();
+    });
+
+    ui.btnLaunchMouse.addEventListener('click', () => {
+      sound.init();
+      state.inputMode = 'MOUSE';
+      updateInputStatusUI();
+      startNewGame();
+    });
+
+    ui.inputStatusBadge.addEventListener('click', async () => {
+      if (state.inputMode === 'CAMERA') {
+        state.inputMode = 'MOUSE';
+        updateInputStatusUI();
+        showToast('已切換為滑鼠 / 觸控模式');
+      } else {
+        const ok = await enableCameraMode();
+        if (ok) showToast('已切換為鏡頭體感模式');
+      }
+    });
+
+    ui.btnHudMute.addEventListener('click', () => {
+      const muted = sound.toggleMute();
+      ui.hudMuteIcon.textContent = muted ? '🔇' : '🔊';
+    });
+
+    ui.btnHudRestart.addEventListener('click', () => {
+      if (state.screen === 'PLAYING' && state.mode === 'ZEN' && state.score > 0) {
+        finishGame();
+      } else {
+        returnToMenu();
+      }
+    });
+
+    ui.btnPlayAgain.addEventListener('click', startNewGame);
+    ui.btnReturnMenu.addEventListener('click', returnToMenu);
+
+    // ==================== 9. 遊戲主更新與渲染迴圈 ====================
+    function update(dt) {
+      processCameraMotion();
+
+      // 更新能量波紋
+      for (let i = state.ripples.length - 1; i >= 0; i--) {
+        const r = state.ripples[i];
+        r.radius += 75 * dt;
+        r.alpha -= 1.8 * dt;
+        if (r.alpha <= 0 || r.radius >= r.maxRadius) {
+          state.ripples.splice(i, 1);
+        }
+      }
+
+      // 更新滑鼠/觸控軌跡
+      for (let i = state.pointer.trail.length - 1; i >= 0; i--) {
+        state.pointer.trail[i].alpha -= 3.2 * dt;
+        if (state.pointer.trail[i].alpha <= 0) state.pointer.trail.splice(i, 1);
+      }
+
+      // 更新粒子與得分文字
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 280 * dt;
+        p.alpha -= p.decay * dt;
+        if (p.alpha <= 0) state.particles.splice(i, 1);
+      }
+
+      for (let i = state.popups.length - 1; i >= 0; i--) {
+        const pop = state.popups[i];
+        pop.y += pop.vy * dt;
+        pop.alpha -= 1.15 * dt;
+        if (pop.alpha <= 0) state.popups.splice(i, 1);
+      }
+
+      if (state.shakeTime > 0) state.shakeTime -= dt;
+      if (state.redFlashAlpha > 0) state.redFlashAlpha = Math.max(0, state.redFlashAlpha - 1.8 * dt);
+
+      // 2x 狂熱極速期間兩側速度線
+      if (state.screen === 'PLAYING' && state.feverTimer > 0) {
+        if (state.speedLines.length < 34 && Math.random() < 0.85) {
+          const leftSide = Math.random() < 0.5;
+          const band = canvas.width * 0.2;
+          const x = leftSide ? Math.random() * band : canvas.width - Math.random() * band;
+          state.speedLines.push({
+            x,
+            y: -60,
+            len: 55 + Math.random() * 85,
+            vy: 1150 + Math.random() * 600,
+            color: Math.random() > 0.5 ? '#00f3ff' : '#ff00ea',
+            alpha: 0.35 + Math.random() * 0.45
+          });
+        }
+      }
+      for (let i = state.speedLines.length - 1; i >= 0; i--) {
+        const sl = state.speedLines[i];
+        sl.y += sl.vy * dt;
+        if (sl.y - sl.len > canvas.height) state.speedLines.splice(i, 1);
+      }
+
+      if (state.screen !== 'PLAYING') {
+        updateHudUI();
+        return;
+      }
+
+      // 計時器與狂熱倒數
+      if (state.mode === 'ARCADE') {
+        state.timeLeft -= dt;
+        if (state.timeLeft <= 0) {
+          state.timeLeft = 0;
+          updateHudUI();
+          finishGame();
+          return;
+        }
+      }
+
+      if (state.feverTimer > 0) {
+        state.feverTimer = Math.max(0, state.feverTimer - dt);
+      }
+
+      if (state.comboTimer > 0) {
+        state.comboTimer -= dt;
+        if (state.comboTimer <= 0) state.combo = 0;
+      }
+
+      // 生成目標（2x 狂熱期間生成頻率加快 1.7 倍）
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        spawnTarget();
+        const isRush = state.mode === 'ARCADE' && state.timeLeft <= 15;
+        let interval = isRush ? 0.46 : 0.68;
+        if (state.feverTimer > 0) interval /= 1.7;
+        state.spawnTimer = interval;
+      }
+
+      // 更新目標位置與碰撞檢測
+      for (let i = state.targets.length - 1; i >= 0; i--) {
+        const t = state.targets[i];
+
+        if (state.feverTimer > 0 && (t.type === 'STAR' || t.type === 'CRYSTAL')) {
+          t.trail.push({ x: t.x, y: t.y });
+          if (t.trail.length > 5) t.trail.shift();
+        } else if (t.trail.length > 0) {
+          t.trail.shift();
+        }
+
+        t.x += t.vx * dt;
+        t.y += t.vy * dt;
+        t.rotation += t.rotSpeed * dt;
+        t.pulse += dt * 7;
+
+        // 左右邊界反彈
+        if (t.x < t.radius + 16) {
+          t.x = t.radius + 16;
+          t.vx = Math.abs(t.vx);
+        } else if (t.x > canvas.width - t.radius - 16) {
+          t.x = canvas.width - t.radius - 16;
+          t.vx = -Math.abs(t.vx);
+        }
+
+        if (checkTargetCollision(t)) {
+          handleTargetHit(t);
+          state.targets.splice(i, 1);
+          continue;
+        }
+
+        if (t.y - t.radius > canvas.height + 24) {
+          state.targets.splice(i, 1);
+        }
+      }
+
+      updateHudUI();
+    }
+
+    function render() {
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 畫面震動效果
+      if (state.shakeTime > 0) {
+        const dx = (Math.random() - 0.5) * state.shakeIntensity * 2;
+        const dy = (Math.random() - 0.5) * state.shakeIntensity * 2;
+        ctx.translate(dx, dy);
+      }
+
+      // 1. 繪製能量波紋
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < state.ripples.length; i++) {
+        const r = state.ripples[i];
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = r.color;
+        ctx.globalAlpha = Math.max(0, r.alpha);
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. 繪製滑鼠/觸控光軌
+      if (state.inputMode === 'MOUSE' && state.pointer.trail.length > 1) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = 1; i < state.pointer.trail.length; i++) {
+          const p0 = state.pointer.trail[i - 1];
+          const p1 = state.pointer.trail[i];
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = state.feverTimer > 0 ? '#ff00ea' : '#00f3ff';
+          ctx.globalAlpha = p1.alpha * 0.85;
+          ctx.lineWidth = (i / state.pointer.trail.length) * 14;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3. 繪製 2x 狂熱極速速度線
+      if (state.speedLines.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineWidth = 2.4;
+        for (let i = 0; i < state.speedLines.length; i++) {
+          const sl = state.speedLines[i];
+          const grad = ctx.createLinearGradient(sl.x, sl.y - sl.len, sl.x, sl.y);
+          grad.addColorStop(0, 'rgba(0, 243, 255, 0)');
+          grad.addColorStop(1, sl.color);
+          ctx.strokeStyle = grad;
+          ctx.globalAlpha = sl.alpha;
+          ctx.beginPath();
+          ctx.moveTo(sl.x, sl.y - sl.len);
+          ctx.lineTo(sl.x, sl.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 4. 繪製遊戲目標
+      for (let i = 0; i < state.targets.length; i++) {
+        const t = state.targets[i];
+        const pulseScale = 1 + Math.sin(t.pulse) * 0.08;
+        const r = t.radius * pulseScale;
+
+        // 2x 狂熱高速殘影
+        if (t.trail.length > 0) {
+          ctx.save();
+          for (let tr = 0; tr < t.trail.length; tr++) {
+            const pt = t.trail[tr];
+            const ratio = (tr + 1) / (t.trail.length + 1);
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r * (0.5 + ratio * 0.35), 0, Math.PI * 2);
+            ctx.fillStyle = t.color;
+            ctx.globalAlpha = ratio * 0.25;
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(t.x, t.y);
+
+        // 紅光炸彈高辨識度虛線預警外圈
+        if (t.type === 'BOMB') {
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 11 + Math.sin(t.pulse * 1.8) * 3, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 42, 75, 0.72)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 霓虹光暈圓環
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(10, 15, 32, 0.78)';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = t.color;
+        ctx.shadowColor = t.color;
+        ctx.shadowBlur = 16;
+        ctx.stroke();
+
+        // 目標 Emoji 圖示
+        ctx.shadowBlur = 0;
+        ctx.font = `${Math.round(r * 1.15)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t.emoji, 0, 2);
+
+        ctx.restore();
+      }
+
+      // 5. 繪製爆炸粒子
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < state.particles.length; i++) {
+        const p = state.particles[i];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 6. 繪製浮動得分文字
+      for (let i = 0; i < state.popups.length; i++) {
+        const pop = state.popups[i];
+        ctx.save();
+        ctx.font = `900 ${Math.round(20 * pop.scale)}px 'Orbitron', 'Noto Sans TC', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = pop.color;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        ctx.shadowBlur = 8;
+        ctx.globalAlpha = Math.max(0, pop.alpha);
+        ctx.fillText(pop.text, pop.x, pop.y);
+        ctx.restore();
+      }
+
+      // 7. 炸彈紅光閃爍遮罩
+      if (state.redFlashAlpha > 0) {
+        ctx.fillStyle = `rgba(255, 30, 65, ${state.redFlashAlpha})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      ctx.restore();
+    }
+
+    let lastTimestamp = 0;
+    function gameLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      update(dt);
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = function () {
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
